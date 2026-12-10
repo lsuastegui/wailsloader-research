@@ -1,0 +1,30 @@
+title: WailsLoader Payload Files Written To AppData Roaming Root
+id: c6dbd15a-9576-467a-9945-05ba4aa4d9ca
+status: experimental
+description: |
+  Detects the fixed payload file names that WailsLoader writes to the root of %APPDATA% in its
+  exe, msi and dll modes (cmd.exe, w.msi, lib.dll). Derived from static analysis of the
+  2FA Code Engine build (65bb68bc); only the ps1 mode was executed in the lab, so these
+  paths were not observed dynamically. cmd.exe outside System32 is suspicious on its own.
+references:
+  - https://lsuastegui.github.io/
+author: Luis Suastegui
+date: 2026-12-09
+tags:
+  - attack.execution
+  - attack.defense_evasion
+  - attack.t1036.005
+  - attack.t1105
+logsource:
+  category: file_event
+  product: windows
+detection:
+  selection:
+    TargetFilename|endswith:
+      - '\AppData\Roaming\cmd.exe'
+      - '\AppData\Roaming\w.msi'
+      - '\AppData\Roaming\lib.dll'
+  condition: selection
+falsepositives:
+  - Unlikely for cmd.exe; w.msi and lib.dll are generic names and may need tuning
+level: high

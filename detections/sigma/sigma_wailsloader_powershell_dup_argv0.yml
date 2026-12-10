@@ -1,0 +1,34 @@
+title: WailsLoader PowerShell Launch With Duplicated argv[0]
+id: ad63fa70-3e8c-4288-8b77-2146bc835776
+status: experimental
+description: |
+  Detects the PowerShell launch pattern of WailsLoader's ps1 mode. The loader splits the
+  C2-supplied command line and calls exec.Command(parts[0], parts...), so the executable name
+  appears twice at the start of the command line ("powershell.exe powershell.exe -NoProfile ...").
+  The duplication comes from the loader code, not from the C2 config, so it should survive
+  changes to the arguments served by the C2. The script is then passed on stdin (-Command -).
+  Observed in a lab run of the 2FA Code Engine build (65bb68bc) against an emulated C2.
+references:
+  - https://lsuastegui.github.io/
+author: Luis Suastegui
+date: 2026-12-09
+tags:
+  - attack.execution
+  - attack.t1059.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_img:
+    - Image|endswith:
+        - '\powershell.exe'
+        - '\pwsh.exe'
+    - OriginalFileName:
+        - 'PowerShell.EXE'
+        - 'pwsh.dll'
+  selection_dup:
+    CommandLine|re: '(?i)^\s*"?(?:[a-z]:\\[^"]*\\)?(powershell|pwsh)(\.exe)?"?\s+"?(?:[a-z]:\\[^"]*\\)?(powershell|pwsh)(\.exe)?"?\s'
+  condition: all of selection_*
+falsepositives:
+  - Scripts or launchers with the same argv bug (exec.Command(name, name, args...)); expected to be rare
+level: high
