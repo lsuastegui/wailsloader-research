@@ -1,9 +1,13 @@
 # WailsLoader research tools
 
 Tools and detections from my analysis of the WailsLoader build distributed as **2FA Code Engine**
-(`65bb68bc934757abeece91a377d528e4fb1960e9da5f781ee5776b2f6be18c25`).
+(`65bb68bc934757abeece91a377d528e4fb1960e9da5f781ee5776b2f6be18c25`),
+and from hunting and triaging eleven related builds (Part 2).
 
-The write-up is on my blog: [lsuastegui.github.io](https://lsuastegui.github.io/).
+The write-ups are on my blog:
+
+- Part 1, [Bringing WailsLoader Back Without Its C2](https://lsuastegui.github.io/posts/BringingWailsLoaderBackWithoutItsC2/)
+- Part 2, [Following WailsLoader From Test Build to Live C2](https://lsuastegui.github.io/posts/FollowingWailsLoader/)
 
 The loader is a Go/Wails v2 application. By the time I analysed it, its Telegram dead drop had been
 revoked, so the sample did nothing on its own. These tools recover the Go symbols, rebuild the C2
@@ -23,6 +27,8 @@ be observed again.
 | `wails/wails_embedfs_extract.py` | Extracts the embedded Wails frontend (`embed.FS`) from a Wails v2 PE without running it. |
 | `wailsloader/wailsloader_tools.py` | Key derivation, response decryption and dead-drop parsing for this build. |
 | `wailsloader/wailsloader_c2_emu.py` | Emulates the Telegram dead drop (HTTPS) and the C2 (HTTP) with the exact wire format the loader expects. |
+| `triage/wl_triage.py` | Static batch triage of WailsLoader candidates into one CSV/Markdown table (Part 2). Never executes samples. |
+| `binaryninja/wl_bn_checks.py` | Binary Ninja console helpers: compare what two functions call, and resolve Go strings through their {ptr, len} headers (Part 2). |
 | `detections/` | YARA, Sigma and network hunting notes. |
 
 ## gopclntab
@@ -96,6 +102,39 @@ python3 wailsloader/wailsloader_tools.py deaddrop <saved_telegram_page.html>
 The constants (embedded key, static address, marker) are for the 2FA Code Engine build. Other
 builds use their own key and Telegram invite.
 
+## Batch triage (Part 2)
+
+```bash
+pip install pefile cryptography
+python3 -I triage/wl_triage.py --gopclntab ./gopclntab/gopclntab <samples_dir> <out_dir>
+```
+
+It reads each PE without running it and writes `triage.csv`, `triage.md`, `toolkit_matrix.md`,
+one JSON per sample and the list of `main` functions per sample. Columns include Go version, module,
+signer and serial, homoglyph methods with code points, largest `main` function, dead-drop marker,
+Telegram invite, Ethereum-style addresses and 64-hex key candidates.
+
+Go stores string literals back to back with no terminator, so values extracted with regexes can carry
+a neighbouring character (for example a key printed as `e866869b2...`). Confirm exact strings in a
+disassembler with `wl_bn_checks.py`.
+
+## Binary Ninja checks (Part 2)
+
+In the Binary Ninja Python console, with the sample's tab active:
+
+```python
+exec(open("/path/to/wl_bn_checks.py").read())
+callees("main.(*App).GenerateTwoFAcode")   # functions it calls, saved to ~/wl_bn/
+refs("23b8baaecf5b0634ae14dc30")           # who uses a string, via its Go string header
+addr_refs()                                # 0x<40 hex> strings used by package main
+```
+
+Diff the saved callee lists of two samples to see whether a renamed function is the same code:
+
+```bash
+diff ~/wl_bn/<sha8_a>_callees_*.txt ~/wl_bn/<sha8_b>_callees_*.txt
+```
+
 ## C2 emulator
 
 Lab layout used in the write-up: a Windows VM on a host-only network whose gateway is a Linux
@@ -142,7 +181,7 @@ sudo iptables -I FORWARD -s <lab_subnet> -j DROP
 ## Detections
 
 - `detections/yara/wailsloader.yar`: build-specific rule, hunting rules (homoglyph method, toolkit,
-  config protocol) and a signing-certificate rule.
+  config protocol), a signing-certificate rule and a cluster rule on static C2 path addresses (Part 2).
 - `detections/sigma/`: PowerShell launched with a duplicated argv[0], and the fixed payload file
   names in `%APPDATA%`.
 - `detections/network_hunting.md`: URL path and `Expectd` header indicators for proxy logs or
